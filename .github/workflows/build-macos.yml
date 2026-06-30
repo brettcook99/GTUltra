@@ -1,0 +1,118 @@
+name: Build GTUltra macOS
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: macOS ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: macos-15-intel
+            deployment_target: "10.13"
+          - arch: arm64
+            runner: macos-15
+            deployment_target: "11.0"
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install SDL2
+        run: |
+          brew update
+          brew install sdl2
+          echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
+
+      - name: Show build environment
+        run: |
+          set -euxo pipefail
+          uname -a
+          sw_vers
+          clang --version
+          sdl2-config --version
+          sdl2-config --cflags
+          sdl2-config --libs
+
+      - name: Build GTUltra
+        env:
+          MACOSX_DEPLOYMENT_TARGET: ${{ matrix.deployment_target }}
+          CC: clang
+          CXX: clang++
+        run: |
+          set -euxo pipefail
+          mkdir -p mac
+          make -C src -f makefile.mac clean
+
+          # Keep the checked-in generated data current so make does not try to
+          # rebuild it with the old SDL 1.x helper build.
+          touch src/gt2stereo.dat src/goatdata.c
+
+          make -C src -f makefile.mac -j"$(sysctl -n hw.logicalcpu)"
+
+      - name: Package artifacts
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euxo pipefail
+          for binary in gtultra gt2reloc ins2snd2 ss2stereo mod2sng2; do
+            test -x "mac/$binary"
+            file "mac/$binary"
+          done
+
+          package="GTUltra-v1.5.5-macos-${ARCH}"
+          package_dir="dist/${package}"
+          mkdir -p "$package_dir"
+
+          for binary in gtultra gt2reloc ins2snd2 ss2stereo mod2sng2; do
+            install -m 755 "mac/$binary" "$package_dir/$binary"
+          done
+
+          install -m 644 README.md "$package_dir/README.md"
+          install -m 644 copying "$package_dir/copying"
+          install -m 644 authors "$package_dir/authors"
+          install -m 644 GTUltra.pdf "$package_dir/GTUltra.pdf"
+          install -m 644 readme.txt "$package_dir/readme.txt"
+          install -m 644 readme_gtultra.txt "$package_dir/readme_gtultra.txt"
+          install -m 644 readme_sdl.txt "$package_dir/readme_sdl.txt"
+          install -m 644 readme_resid.txt "$package_dir/readme_resid.txt"
+          install -m 644 "readme - OriginalGT2 Documentation.txt" "$package_dir/readme - OriginalGT2 Documentation.txt"
+
+          if [ -f win32/gtultra.cfg ]; then
+            install -m 644 win32/gtultra.cfg "$package_dir/gtultra.cfg"
+          fi
+
+          sdl_dylib="$(brew --prefix sdl2)/lib/libSDL2-2.0.0.dylib"
+          install -m 755 "$sdl_dylib" "$package_dir/libSDL2-2.0.0.dylib"
+          install_name_tool -id "@executable_path/libSDL2-2.0.0.dylib" "$package_dir/libSDL2-2.0.0.dylib"
+
+          for binary in "$package_dir/gtultra" "$package_dir/gt2reloc"; do
+            sdl_ref="$(otool -L "$binary" | awk '/libSDL2.*dylib/ { print $1; exit }')"
+            if [ -n "$sdl_ref" ]; then
+              install_name_tool -change "$sdl_ref" "@executable_path/libSDL2-2.0.0.dylib" "$binary"
+            fi
+            otool -L "$binary"
+          done
+
+          codesign --force --sign - "$package_dir/libSDL2-2.0.0.dylib" "$package_dir/gtultra" "$package_dir/gt2reloc" || true
+
+          tar -C dist -czf "dist/${package}.tar.gz" "$package"
+          shasum -a 256 "dist/${package}.tar.gz" > "dist/${package}.tar.gz.sha256"
+
+      - name: Upload build
+        uses: actions/upload-artifact@v4
+        with:
+          name: GTUltra-v1.5.5-macos-${{ matrix.arch }}
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+          if-no-files-found: error
+          retention-days: 30

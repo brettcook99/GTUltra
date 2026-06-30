@@ -114,6 +114,32 @@ jobs:
             install -m 644 win32/gtultra.cfg "$package_dir/gtultra.cfg"
           fi
 
+          runtime_files=(
+            src/0default.gtp
+            src/1default.gtp
+            src/2default.gtp
+            src/3default.gtp
+            src/4default.gtp
+            src/5default.gtp
+            src/6default.gtp
+            src/7default.gtp
+            src/8default.gtp
+            src/default.gtp
+            src/bcursor.bin
+            src/chargen.bin
+            src/cursor.bin
+            src/goat32.png
+            src/goattrk2.bmp
+            src/gtskins.bin
+            src/palette.bin
+          )
+          for runtime_file in "${runtime_files[@]}"; do
+            install -m 644 "$runtime_file" "$package_dir/$(basename "$runtime_file")"
+          done
+          mkdir -p "$package_dir/gtpalettes"
+          install -m 644 src/gtpalettes/*.gtp "$package_dir/gtpalettes/"
+          cp -R examples "$package_dir/examples"
+
           sdl_dylib="${SDL2_PREFIX}/lib/libSDL2-2.0.0.dylib"
           install -m 755 "$sdl_dylib" "$package_dir/libSDL2-2.0.0.dylib"
           install_name_tool -id "@executable_path/libSDL2-2.0.0.dylib" "$package_dir/libSDL2-2.0.0.dylib"
@@ -133,6 +159,100 @@ jobs:
 
           codesign --force --sign - "$package_dir/libSDL2-2.0.0.dylib" "$package_dir/gtultra" "$package_dir/gt2reloc" || true
 
+          app_package="GTUltra-v1.5.5-macos-${ARCH}-app"
+          app_stage="dist/${app_package}"
+          app_dir="${app_stage}/GTUltra.app"
+          app_contents="${app_dir}/Contents"
+          app_macos="${app_contents}/MacOS"
+          app_resources="${app_contents}/Resources"
+          mkdir -p "$app_macos" "$app_resources"
+
+          cat > "$app_contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleDevelopmentRegion</key>
+            <string>en</string>
+            <key>CFBundleDisplayName</key>
+            <string>GTUltra</string>
+            <key>CFBundleExecutable</key>
+            <string>GTUltra</string>
+            <key>CFBundleIconFile</key>
+            <string>GTUltra</string>
+            <key>CFBundleIdentifier</key>
+            <string>dev.multistylelabs.gtultra</string>
+            <key>CFBundleInfoDictionaryVersion</key>
+            <string>6.0</string>
+            <key>CFBundleName</key>
+            <string>GTUltra</string>
+            <key>CFBundlePackageType</key>
+            <string>APPL</string>
+            <key>CFBundleShortVersionString</key>
+            <string>1.5.5</string>
+            <key>CFBundleVersion</key>
+            <string>1.5.5</string>
+            <key>LSMinimumSystemVersion</key>
+            <string>${MACOSX_DEPLOYMENT_TARGET}</string>
+            <key>NSHighResolutionCapable</key>
+            <true/>
+          </dict>
+          </plist>
+          PLIST
+
+          cat > "$app_macos/GTUltra" <<'SH'
+          #!/bin/sh
+          APP_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+          RESOURCE_DIR="${APP_DIR}/Resources"
+          cd "$RESOURCE_DIR" || exit 1
+          exec "$RESOURCE_DIR/gtultra" "$@"
+          SH
+          chmod 755 "$app_macos/GTUltra"
+
+          install -m 755 "$package_dir/gtultra" "$app_resources/gtultra"
+          install -m 755 "$package_dir/gt2reloc" "$app_resources/gt2reloc"
+          install -m 755 "$package_dir/ins2snd2" "$app_resources/ins2snd2"
+          install -m 755 "$package_dir/ss2stereo" "$app_resources/ss2stereo"
+          install -m 755 "$package_dir/mod2sng2" "$app_resources/mod2sng2"
+          install -m 755 "$package_dir/libSDL2-2.0.0.dylib" "$app_resources/libSDL2-2.0.0.dylib"
+
+          for doc_file in README.md copying authors GTUltra.pdf readme.txt readme_gtultra.txt readme_sdl.txt readme_resid.txt "readme - OriginalGT2 Documentation.txt"; do
+            install -m 644 "$doc_file" "$app_resources/$doc_file"
+          done
+          if [ -f win32/gtultra.cfg ]; then
+            install -m 644 win32/gtultra.cfg "$app_resources/gtultra.cfg"
+          fi
+          for runtime_file in "${runtime_files[@]}"; do
+            install -m 644 "$runtime_file" "$app_resources/$(basename "$runtime_file")"
+          done
+          mkdir -p "$app_resources/gtpalettes"
+          install -m 644 src/gtpalettes/*.gtp "$app_resources/gtpalettes/"
+          cp -R examples "$app_resources/examples"
+
+          iconset="$RUNNER_TEMP/GTUltra.iconset"
+          mkdir -p "$iconset"
+          sips -z 16 16 src/goat32.png --out "$iconset/icon_16x16.png" >/dev/null
+          sips -z 32 32 src/goat32.png --out "$iconset/icon_16x16@2x.png" >/dev/null
+          sips -z 32 32 src/goat32.png --out "$iconset/icon_32x32.png" >/dev/null
+          sips -z 64 64 src/goat32.png --out "$iconset/icon_32x32@2x.png" >/dev/null
+          sips -z 128 128 src/goat32.png --out "$iconset/icon_128x128.png" >/dev/null
+          sips -z 256 256 src/goat32.png --out "$iconset/icon_128x128@2x.png" >/dev/null
+          sips -z 256 256 src/goat32.png --out "$iconset/icon_256x256.png" >/dev/null
+          sips -z 512 512 src/goat32.png --out "$iconset/icon_256x256@2x.png" >/dev/null
+          sips -z 512 512 src/goat32.png --out "$iconset/icon_512x512.png" >/dev/null
+          sips -z 1024 1024 src/goat32.png --out "$iconset/icon_512x512@2x.png" >/dev/null
+          iconutil -c icns "$iconset" -o "$app_resources/GTUltra.icns"
+
+          plutil -lint "$app_contents/Info.plist"
+          otool -L "$app_resources/gtultra"
+          codesign --force --deep --sign - "$app_dir" || true
+          codesign --verify --deep --strict "$app_dir" || true
+
+          tar -C "$app_stage" -czf "dist/${app_package}.tar.gz" "GTUltra.app"
+          (cd "$app_stage" && ditto -c -k --sequesterRsrc --keepParent GTUltra.app "../${app_package}.zip")
+          shasum -a 256 "dist/${app_package}.tar.gz" > "dist/${app_package}.tar.gz.sha256"
+          shasum -a 256 "dist/${app_package}.zip" > "dist/${app_package}.zip.sha256"
+
           tar -C dist -czf "dist/${package}.tar.gz" "$package"
           shasum -a 256 "dist/${package}.tar.gz" > "dist/${package}.tar.gz.sha256"
 
@@ -142,6 +262,7 @@ jobs:
           name: GTUltra-v1.5.5-macos-${{ matrix.arch }}
           path: |
             dist/*.tar.gz
+            dist/*.zip
             dist/*.sha256
           if-no-files-found: error
           retention-days: 30
